@@ -1,0 +1,60 @@
+#!/bin/bash
+# Runs once, on first boot. Debug with: sudo cat /var/log/cloud-init-output.log
+set -euo pipefail
+
+# --- 1. Web app -------------------------------------------------------------
+useradd --system --no-create-home --shell /sbin/nologin webapp
+install -d -m 0755 /opt/webapp
+install -o webapp -g webapp -m 0644 /dev/null /var/log/webapp.log
+
+cat > /opt/webapp/webapp.py <<'WEBAPP_EOF'
+${webapp_py}
+WEBAPP_EOF
+
+cat > /etc/systemd/system/webapp.service <<'UNIT_EOF'
+[Unit]
+Description=Incident lab web app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=webapp
+Environment=APP_PORT=${app_port}
+Environment=APP_LOG_FILE=/var/log/webapp.log
+ExecStart=/usr/bin/python3 /opt/webapp/webapp.py
+Restart=on-failure
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+UNIT_EOF
+
+systemctl daemon-reload
+systemctl enable --now webapp.service
+
+# --- 2. Ship the log file to CloudWatch Logs --------------------------------
+dnf install -y amazon-cloudwatch-agent
+
+cat > /opt/aws/amazon-cloudwatch-agent/etc/webapp.json <<'CW_EOF'
+{
+  "logs": {
+    "logs_collected": {
+      "files": {
+        "collect_list": [
+          {
+            "file_path": "/var/log/webapp.log",
+            "log_group_name": "${log_group}",
+            "log_stream_name": "{instance_id}/webapp",
+            "timestamp_format": "%Y-%m-%dT%H:%M:%SZ",
+            "timezone": "UTC"
+          }
+        ]
+      }
+    }
+  }
+}
+CW_EOF
+
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+  -a fetch-config -m ec2 -s \
+  -c file:/opt/aws/amazon-cloudwatch-agent/etc/webapp.json

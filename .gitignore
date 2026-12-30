@@ -1,0 +1,12 @@
+# Terraform (commit .terraform.lock.hcl, never state or tfvars)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+crash.log
+
+# Python
+__pycache__/
+.venv/
+.env
